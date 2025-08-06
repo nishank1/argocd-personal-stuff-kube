@@ -1,0 +1,173 @@
+As Manifests, those are here.
+
+Store non-sensitive values in a ConfigMap
+
+Store sensitive values in a Secret (encrypted via SOPS)
+
+Use an Init Container to merge both into a single yourapp.properties file
+
+Share the merged file with the main application container
+
+📁 configmap.yaml – Non-sensitive props (templated via Helm)
+
+
+
+apiVersion: v1
+
+kind: ConfigMap
+
+metadata:
+
+  name: yourapp-config
+
+data:
+
+  yourapp.properties: |
+
+    app.name = {{ .Values.app.name }}
+
+    app.env = {{ .Values.app.env }}
+
+
+
+🔐 secret.yaml – Sensitive props (encrypted with SOPS)
+
+
+
+apiVersion: v1
+
+kind: Secret
+
+metadata:
+
+  name: yourapp-secret
+
+type: Opaque
+
+stringData:
+
+  yourapp.properties: |
+
+    db.user = youruser
+
+    db.pass = yourpass
+
+
+
+💡 Encrypt this file using SOPS:
+
+ sops -e --kms <your-kms-key-id> secret.yaml > secret.enc.yaml
+
+
+
+🚀 deployment.yaml – Init container to merge config
+
+
+
+apiVersion: apps/v1
+
+kind: Deployment
+
+metadata:
+
+  name: yourapp
+
+spec:
+
+  replicas: 1
+
+  selector:
+
+    matchLabels:
+
+      app: yourapp
+
+  template:
+
+    metadata:
+
+      labels:
+
+        app: yourapp
+
+    spec:
+
+      volumes:
+
+        - name: merged-config
+
+          emptyDir: {}
+
+        - name: config-volume
+
+          configMap:
+
+            name: yourapp-config
+
+        - name: secret-volume
+
+          secret:
+
+            secretName: yourapp-secret
+
+
+
+      initContainers:
+
+        - name: merge-properties
+
+          image: busybox
+
+          command: ["/bin/sh", "-c"]
+
+          args:
+
+            - |
+
+              cat /config/yourapp.properties /secret/yourapp.properties > /merged/yourapp.properties
+
+          volumeMounts:
+
+            - name: config-volume
+
+              mountPath: /config
+
+            - name: secret-volume
+
+              mountPath: /secret
+
+            - name: merged-config
+
+              mountPath: /merged
+
+
+
+      containers:
+
+        - name: yourapp
+
+          image: yourapp:latest
+
+          volumeMounts:
+
+            - name: merged-config
+
+              mountPath: /opt/yourapp/conf
+
+              readOnly: true
+
+
+
+📘 values.yaml – Helm dynamic values
+
+
+
+app:
+
+  name: YourApp
+
+  env: production
+
+
+
+This setup gives you a secure, Helm-templated, and ArgoCD-compatible way to deliver a single .properties file to legacy apps.
